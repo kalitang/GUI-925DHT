@@ -3,6 +3,11 @@
 面向**施工单位项目技术人员**的雨污水管网工程量计算工具。
 管材按**承插式水泥管**（DN300/400/600/800/1000）。
 
+## 📦 下载
+
+前往 **[Releases 页面](https://github.com/kalitang/GIS-WSG-Quality/releases)** 下载
+`市政雨污水管网工程量计算软件.exe`（单文件，免安装，无需 Python）。
+
 ---
 
 ## 一、快速开始
@@ -456,6 +461,31 @@ CAST_IRON_COVER_TH  # 铸铁井盖厚
 MASONRY_TOP_DIA / MASONRY_BOTTOM_DIA  # 砌筑井收口
 BRICK_SIZE / PLASTER_THICK  # 砖规格 / 抹灰厚
 ENVELOPE_MATS     # 包封材质(混凝土/砂石料)
+QUOTE_PRICES_WZS  # 概算单价(五指山市参考价: 人工机械费 + 辅材费, 主材不计)
 ```
 
 按项目所在地图集或业主要求，改这里即可，无需动计算逻辑。
+
+---
+
+## 十、发布到 GitHub
+
+仓库内已内置一键发布脚本：
+
+```bash
+$env:GH_TOKEN = 'github_pat_...'      # 需 Administration:write + Contents:write
+python tools/publish.py               # 建仓库 -> 推源码 -> 建 Release -> 上传 exe
+python tools/publish.py --repo X --tag v1.0.0
+```
+
+辅助脚本：
+
+- `tools/probe_perm.py` — 探测 token 实际写权限（输出缺失的 scope）
+- `tools/gh_release.py` — 仅创建/更新 Release 并上传资产
+
+> 源码通过 **SSH-443** 推送（已注册公钥），token 只用于 REST API 的建仓库与 Release 上传。
+
+---
+
+© 2026 唐长江 · 五指山市
+
