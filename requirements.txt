@@ -1,0 +1,19 @@
+# 市政雨污水管网施工及工程量自动计算软件 —— 运行依赖
+#
+# 开发模式运行 (python 雨污水管网工程量计算.py) 需要:
+openpyxl>=3.1.0
+
+# 可选: 批量导入已改用 openpyxl 直接读表, 不再需要 pandas
+# (用 pandas 会让 PyInstaller 打包体积从 38MB 涨到 200MB+)
+
+# 打包 exe 需要 (仅开发/打包时安装, 目标电脑无需):
+#   pip install pyinstaller
+#
+# 打包命令:
+#   python build_exe.py
+#
+# 产物:
+#   dist\市政雨污水管网工程量计算软件\   (onedir + windowed, 无控制台窗口)
+#
+# 注意: GUI 程序必须用 --onedir --windowed, 不能用 --onefile
+#       (onefile 下进程存活但窗口不显示在桌面)
