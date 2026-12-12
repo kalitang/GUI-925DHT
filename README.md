@@ -8,6 +8,8 @@
 单文件 exe 位于本目录的 `dist/` （构建产物，不入库）。
 下载 Release 请前往 **[Releases 页面](https://github.com/kalitang/GUI-925DHT/releases)**。
 
+源码位于仓库的 **[GIS-WSG-Quality/](https://github.com/kalitang/GUI-925DHT/tree/main-subdir/GIS-WSG-Quality)** 子目录。
+
 自行打包：
 
 ```bash
