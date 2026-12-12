@@ -5,8 +5,15 @@
 
 ## 📦 下载
 
-前往 **[Releases 页面](https://github.com/kalitang/GIS-WSG-Quality/releases)** 下载
-`市政雨污水管网工程量计算软件.exe`（单文件，免安装，无需 Python）。
+单文件 exe 位于本目录的 `dist/` （构建产物，不入库）。
+下载 Release 请前往 **[Releases 页面](https://github.com/kalitang/GUI-925DHT/releases)**。
+
+自行打包：
+
+```bash
+pip install -r requirements.txt
+python build_exe.py          # 生成 dist\市政雨污水管网工程量计算软件.exe
+```
 
 ---
 

@@ -27,7 +27,8 @@ import urllib.error
 import urllib.request
 
 OWNER = "kalitang"
-DEFAULT_REPO = "GIS-WSG-Quality"
+DEFAULT_REPO = "GUI-925DHT"
+DEFAULT_SUBDIR = "GIS-WSG-Quality"   # 源码放在仓库的哪个子目录
 DEFAULT_TAG = "v1.0.0"
 API = "https://api.github.com"
 
