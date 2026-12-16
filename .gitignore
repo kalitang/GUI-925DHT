@@ -26,3 +26,5 @@ desktop.ini
 
 # 打包出的 exe 副本 (正式发布走 GitHub Release, 不入库)
 *.exe
+__pycache__/
+*.pyc
