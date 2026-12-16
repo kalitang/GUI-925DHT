@@ -1005,8 +1005,6 @@ class App:
         self.e_env_ang.insert(0, "270")
         self.e_env_ang.grid(row=4, column=3, pady=2)
         self.e_env_ang.bind("<KeyRelease>", self._on_pipe_field_changed)
-        ttk.Label(f, text="(保留字段, 当前满浇口径不参与计算)").grid(
-            row=4, column=4, sticky=tk.W)
 
         lab(4, 4, "管节长度(mm):")
         self.e_unit_len = ttk.Entry(f, width=7)
@@ -1023,6 +1021,8 @@ class App:
 
         ttk.Label(f, text="说明: 先在右侧添加检查井, 此处下拉框可选取起始/终点井;\n"
                           "下拉框选井后自动带出该井的管内底标高, 可手工修改。\n"
+                          "包封: 管道四周及顶部满浇 (浇筑高度=管外径+包封厚, 宽度=沟槽底宽);\n"
+                          "     包封角度为保留字段, 当前口径不参与计算。\n"
                           "放坡: 深度≤1.2m 不放坡, 1、2类土(普通土) K=0.50; 井位地貌自动取管段地貌。",
                   foreground="#555555").grid(row=6, column=0, columnspan=6,
                                              sticky=tk.W, pady=(6, 0))
