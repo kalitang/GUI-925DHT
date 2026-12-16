@@ -15,12 +15,13 @@
 关键口径:
   - 沟槽底部开挖宽度默认 1660mm (管道外部两侧各外扩350作业面), 可手动修改
   - 检查井开挖基坑 = 井外廓两侧各外扩350mm
-  - 管段外部直径 = 公称直径 + 壁厚×2 (DN800 → 960mm)
-  - 包封仅施做于管段顶部(矩形截面), 管段侧边至沟槽边为原槽浇筑
+  - 管段外部直径 = 公称直径 + 壁厚×2 (DN400→480, DN600→720, DN800→960)
+  - 包封: 管道四周及顶部满浇, 浇筑高度=管外径+包封厚, 宽度=沟槽底宽
+         V包封 = [(D外+δ)×B - π×R外²]×L  (扣管体占据断面, 垫层独立计量)
   - 放坡按海南省图集 1、2类土: 深度≤1.2m 不放坡, >1.2m K=0.50
   - 开挖与回填顶面统一为自然地貌标高 (挖多深填多深)
   - 井位地貌标高自动取所属管段的地貌标高 (同井多段取平均)
-  - 回填扣减用管段占据体积(外包圆实体, 内腔空置不回填)
+  - 回填 = 挖方 - 垫层 - 包封 (包封已含管周满浇, 管顶以上空隙自动成为回填)
   - 井深 = 完成面标高 - 开挖底标高 + 0.200
   - 爬梯每 45cm 高度一个: N = ceil(井深 / 0.45)
 """
@@ -148,8 +149,20 @@ class Const:
     }
     DEFAULT_QUOTE_CITY = "五指山市"
 
-    # 承插式水泥管壁厚 (mm) —— 按常用管型
-    PIPE_WALL = {200: 25, 300: 30, 400: 40, 500: 45, 600: 50, 800: 60, 1000: 70}
+    # 承插式钢筋混凝土排水管 —— 管外径系列 (mm)
+    #   按 GB/T 11836 钢筋混凝土排水管常用外径:
+    #     DN400 → 外径 480   (壁厚 40)
+    #     DN500 → 外径 600   (壁厚 50)
+    #     DN600 → 外径 720   (壁厚 60)
+    #     DN800 → 外径 960   (壁厚 80)
+    #     DN1000 → 外径 1200 (壁厚 100)
+    #   注意: 下表存的是【管外径】, 不是公称内径。
+    #         壁厚 = (外径 - 公称内径) / 2
+    PIPE_OUTER = {300: 360, 400: 480, 500: 600, 600: 720,
+                  800: 960, 1000: 1200}
+
+    # 承插式水泥管壁厚 (mm) —— 由 PIPE_OUTER 推导, 保留供外部引用
+    PIPE_WALL = {dn: (out - dn) // 2 for dn, out in PIPE_OUTER.items()}
 
     # 承插式水泥管单节长度 (mm)
     PIPE_UNIT_LENGTH = 2000
@@ -440,16 +453,35 @@ class Calculator:
         pipe.pipe_count = math.ceil(pipe.length / unit_len_m)
         pipe.joint_count = pipe.pipe_count
 
-        # 8. 包封体积 (混凝土 / 砂石料, 按角度)
-        #    用户要求：包封厚度仅设定管段顶部，管段侧边到沟槽边为原槽浇筑
-        #    即：包封仅在管道正上方，截面为矩形 (宽=管外径, 厚=包封厚度)
-        #    V包封 = 管外径 × 包封厚度 × 管长 × (角度/360)
-        #    角度用于控制包封覆盖范围：270°=大部分顶部, 180°=仅正顶部
+        # 8. 包封体积 (混凝土 / 砂石料)
+        #    口径 (用户 2026-12-16 确认):
+        #      管道四周及顶部, 自垫层面起全部浇满, 浇筑高度 = 管外径 + 包封厚度,
+        #      浇筑宽度 = 整个沟槽底宽 (管体占据的部分不计混凝土)。
+        #      每延米沟槽包封体积:
+        #        V包封 = (管外径 + 包封厚) × 沟槽底宽 - 管段占据截面(π·R外²)
+        #      管段包封体积 = V包封 × 管长
+        #    示例 (DN800: 外径0.96, 包封0.2, 槽宽1.66, 长21.8):
+        #        (0.96+0.2) × 1.66 - π×0.48² = 1.9256 - 0.7238 = 1.2018 m²/m
+        #        × 21.8 = 26.20 m³
+        #    注: 垫层为独立计量项, 不从包封中扣减。
         if pipe.envelope_material in Const.ENVELOPE_MATS and pipe.envelope_thickness > 0:
-            angle_ratio = pipe.envelope_angle / 360.0
-            # 包封截面面积 = 管外径 × 包封厚度
-            env_cross_section = r_out * pipe.envelope_thickness
-            pipe.envelope_vol = angle_ratio * env_cross_section * pipe.length
+            d_out = 2.0 * r_out                      # 管外径 (m)
+            # 沟槽底宽必须容得下管体外径 (否则管道放不进沟槽)
+            if pipe.trench_width < d_out:
+                raise ValidationError(
+                    f"管段 {pipe.pipe_id}: 沟槽底宽 {pipe.trench_width:.3f}m "
+                    f"小于管外径 {d_out:.3f}m, 管道无法放入沟槽。\n"
+                    f"请把沟槽底宽改为不小于 {d_out:.3f}m。")
+            # 满浇矩形断面 (宽=槽底宽, 高=管外径+包封厚)
+            fill_cross_section = pipe.trench_width * (d_out + pipe.envelope_thickness)
+            # 扣减管体占据的断面 (管内腔空置, 不是混凝土)
+            pipe_cross_section = math.pi * (r_out ** 2)
+            env_cross_section = fill_cross_section - pipe_cross_section
+            if env_cross_section < 0:
+                raise ValidationError(
+                    f"管段 {pipe.pipe_id}: 包封断面为负 ({env_cross_section:.4f} m²), "
+                    f"请核对沟槽底宽 {pipe.trench_width:.3f}m 与管外径 {d_out:.3f}m。")
+            pipe.envelope_vol = env_cross_section * pipe.length
         else:
             pipe.envelope_vol = 0.0
 
@@ -457,11 +489,13 @@ class Calculator:
         pipe.cushion_vol = pipe.length * pipe.trench_width * pipe.cushion_thickness
 
         # 10. 回填土方
-        #     V回填 = V挖方 - V管段占据 - V包封 - V垫层
-        #     注意: 此处先不 clamp, 让负值暴露出来以便发现逻辑错误
+        #     V回填 = V挖方 - V垫层 - V包封
+        #     注: 新包封口径下, 包封断面已把 "垫层面→管顶+包封厚" 这一整块
+        #         槽宽范围的混凝土全算进去 (只扣掉管体圆本身),
+        #         该高度内槽内已无空隙, 故不再扣管段占据体积(否则重复扣减)。
+        #         管顶以上的空隙由挖方自然剩余, 自动成为回填量。
         pipe.backfill_vol = (
-            pipe.excavation_vol - pipe.pipe_occupy_vol
-            - pipe.envelope_vol - pipe.cushion_vol
+            pipe.excavation_vol - pipe.cushion_vol - pipe.envelope_vol
         )
 
         # 如果回填为负, 说明挖方不足以覆盖管段占据+包封+垫层, 记录警告
@@ -578,15 +612,22 @@ class Calculator:
             mh.brick_count = 0
             mh.plaster_vol = 0.0
 
-        # --- 井底垫层 ---
+        # --- 井底垫层 / 底板 ---
         # 垫层铺满井坑底面, 坑形与基坑一致:
-        #   方井(现浇+) -> 1.4×1.4 见方;  圆井(砌筑井) -> Φ1.4
+        #   方井(现浇+) -> 1.4×1.4 见方;  圆井(砌筑井) -> Φ1.4 (井身外径)
+        # 砌筑井另设钢筋混凝土底板 (Φ1.8), 与垫层分开计量:
+        #   垫层 = Φ1.4 × 0.2 (素混凝土垫层, 铺在底板下)
+        #   底板 = Φ1.8 × 0.2 (钢筋混凝土底板, 独立算量)
         if mh.method == "砌筑井":
-            cushion_dia = Const.MASONRY_TOP_DIA + 2 * Const.CAST_MH_WALL  # 1.4
+            cushion_dia = Const.MASONRY_TOP_DIA + 2 * Const.CAST_MH_WALL  # 井身外径1.4
             mh.cushion_vol = math.pi * (cushion_dia / 2.0) ** 2 * Const.CAST_MH_BOTTOM
+            # 砌筑井钢筋混凝土底板 (外扩200mm, 即 Φ1.8)
+            board_dia = cushion_dia + 0.4
+            mh.cast_bottom_vol = math.pi * (board_dia / 2.0) ** 2 * Const.CAST_MH_BOTTOM
         else:
             mh.cushion_vol = (Const.CAST_MH_SIZE_OUTER * Const.CAST_MH_SIZE_OUTER
                               * Const.CAST_MH_BOTTOM)
+            # 现浇方井底板已计入 cast_bottom_vol (上面算过), 此处不重复
 
         # --- 井体占据体积 (外廓实体) ---
         #     检查井内部不允许回填, 故按井体外廓实体扣减
@@ -616,16 +657,19 @@ class Calculator:
         #   检查井基础坑单独开挖, 井内不允许回填, 仅坑周回填
         # 基坑开挖土方
         #   检查井基坑为竖直开挖(不放大坡), 坑壁支护另行计列
-        # 基坑尺寸: 井外廓 + 300mm 工作面
+        # 基坑尺寸: 井外廓 + 2×工作面(350mm)
         #   坑形由井体最底部构造决定:
         #     现浇+预制井 / 现浇+砌筑井 -> 底部为现浇方井(外廓1.4m) -> 方形坑
-        #     砌筑井                     -> Φ1000 圆井              -> 圆形坑
+        #     砌筑井                     -> 井身外径1.4m 圆井         -> 圆形坑
+        #   注意: 砌筑井按【井身外径】算坑, 不是井内径(内径1.0 < 外径1.4),
+        #         否则基坑连井身都包不住。
         if mh.method == "砌筑井":
-            pit_outer = Const.MASONRY_TOP_DIA + 2 * Const.WORKSPACE   # 1.0+0.6=1.6
+            pit_outer = (Const.MASONRY_TOP_DIA + 2 * Const.CAST_MH_WALL
+                         + 2 * Const.WORKSPACE)   # 1.4+0.7=2.1
             pit_shape = "circular"
         else:
             # 现浇+预制井、现浇+砌筑井：按方井外径1.4m算方形坑
-            pit_outer = Const.CAST_MH_SIZE_OUTER + 2 * Const.WORKSPACE  # 1.4+0.6=2.0
+            pit_outer = Const.CAST_MH_SIZE_OUTER + 2 * Const.WORKSPACE  # 1.4+0.7=2.1
             pit_shape = "square"
 
         # 基坑深度:
@@ -961,7 +1005,8 @@ class App:
         self.e_env_ang.insert(0, "270")
         self.e_env_ang.grid(row=4, column=3, pady=2)
         self.e_env_ang.bind("<KeyRelease>", self._on_pipe_field_changed)
-        ttk.Label(f, text="(270=满包封)").grid(row=4, column=4, sticky=tk.W)
+        ttk.Label(f, text="(保留字段, 当前满浇口径不参与计算)").grid(
+            row=4, column=4, sticky=tk.W)
 
         lab(4, 4, "管节长度(mm):")
         self.e_unit_len = ttk.Entry(f, width=7)
@@ -2506,7 +2551,7 @@ class App:
 - 地貌标高无需填写，自动从所属管段推导
 - 开挖深度 ≤1.2m 时不放坡（1、2类土）
 - 沟槽底宽默认 1660mm（管道两侧各外扩350作业面），可手动修改
-- 包封仅施做于管段顶部，管段侧边至沟槽边为原槽浇筑
+- 包封为管道四周及顶部满浇，浇筑高度=管外径+包封厚，宽度=沟槽底宽
 - 检查井开挖基坑按井外廓两侧各外扩350mm
         """
         tk.messagebox.showinfo("操作指南", help_text)
@@ -2545,7 +2590,7 @@ class App:
                    "地貌标高(m)", "管内底标高(m)", "埋深(m)", "开挖深度(m)",
                    "沟槽底宽(m)", "土质类别", "边坡系数", "边坡适用", "挖方体积(m³)",
                    "管段占据体积(m³)", "管材消耗量(m³)",
-                   "包封材质", "包封角度(°)", "包封厚度(cm)",
+                   "包封材质", "包封角度(°,不参与计算)", "包封厚度(cm)",
                    "包封体积(m³)", "垫层厚度(cm)", "垫层体积(m³)",
                    "回填体积(m³)", "管节数"])
         for p in self.pipes:
@@ -2577,11 +2622,11 @@ class App:
         ws.append([])
         ws.append(["【计算口径】"])
         ws.append(["沟槽底宽", "默认1660mm(管道两侧各外扩350作业面), 可手动修改"])
-        ws.append(["管段外部直径", "D外 = 公称直径 + 壁厚×2 (DN800→960mm)"])
-        ws.append(["包封", "仅管段顶部矩形截面: V = α×D外×δ×L, α=角度/360; "
-                           "侧边至沟槽边为原槽浇筑"])
-        ws.append(["管段占据体积", "π×R外²×L (内腔空置不回填, 回填按此扣减)"])
-        ws.append(["回填土方", "挖方 - 管段占据 - 包封 - 垫层"])
+        ws.append(["管段外部直径", "D外 = 公称直径 + 壁厚×2 (DN400→480, DN600→720, DN800→960)"])
+        ws.append(["包封", "管道四周及顶部满浇: V = [(D外+δ)×B - π×R外²]×L; "
+                           "浇筑高度=管外径+包封厚, 宽度=沟槽底宽, 扣管体占据断面"])
+        ws.append(["管段占据体积", "π×R外²×L (内腔空置不回填, 仅作管段占位与材料清单参考)"])
+        ws.append(["回填土方", "挖方 - 垫层 - 包封 (包封已含管周满浇, 管顶以上空隙自动成为回填)"])
         self._style_header(ws)
         for col, w in zip("ABCDEFGHIJKLMNOPQRSTUVWX",
                           [10, 12, 12, 9, 9, 12, 13, 9, 11, 11, 15, 10, 18,
@@ -2826,23 +2871,24 @@ class App:
                 round(p.pipe_material_vol, 3), "m³",
                 "管壁实体, 仅作材料采购计量"))
             rows.append((
-                f"{head} 包封", "V = α×D外×δ×L",
-                f"α={p.envelope_angle}°/360°={p.envelope_angle/360:.2f}, "
+                f"{head} 包封", "V = [(D外+δ)×B - π×R外²]×L",
                 f"D外={(p.diameter + 2*Const.PIPE_WALL.get(p.diameter,40))/1000:.3f}m, "
-                f"厚度{p.envelope_thickness:.2f}m, 材质{p.envelope_material}, "
-                f"L={p.length}m",
+                f"δ={p.envelope_thickness:.2f}m, B={p.trench_width:.2f}m, "
+                f"R外={(p.diameter/2000 + Const.PIPE_WALL.get(p.diameter,40)/1000):.3f}m, "
+                f"L={p.length}m, 材质{p.envelope_material}",
                 round(p.envelope_vol, 3), "m³",
-                "仅管段顶部包封, 侧边至沟槽边为原槽浇筑"))
+                "管道四周及顶部满浇: 浇筑高度=管外径+包封厚, "
+                "宽度=沟槽底宽, 扣管体占据断面; 垫层为独立项不扣减"))
             rows.append((
                 f"{head} 垫层", "V = L × B × δ",
                 f"L={p.length}m, B={p.trench_width:.2f}m, δ={p.cushion_thickness:.2f}m",
                 round(p.cushion_vol, 3), "m³", ""))
             rows.append((
-                f"{head} 回填", "V回填 = V挖方 - V管段占据 - V包封 - V垫层",
-                f"{p.excavation_vol:.3f} - {p.pipe_occupy_vol:.3f} - "
-                f"{p.envelope_vol:.3f} - {p.cushion_vol:.3f}",
+                f"{head} 回填", "V回填 = V挖方 - V垫层 - V包封",
+                f"{p.excavation_vol:.3f} - {p.cushion_vol:.3f} - "
+                f"{p.envelope_vol:.3f}",
                 round(p.backfill_vol, 3), "m³",
-                "扣减项: 管段占据(含内腔空置)+包封+垫层"))
+                "扣减项: 垫层+包封(包封已含管周满浇, 管顶以上空隙自动成为回填)"))
 
         for m in self.manholes:
             head = f"检查井 {m.mh_id}"

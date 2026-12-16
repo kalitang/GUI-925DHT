@@ -83,8 +83,8 @@ def main():
     check("汇总表-生成", os.path.isfile(f1), True)
     check("汇总表-含计算口径说明",
           any("【计算口径】" in t for t in txt), True)
-    check("汇总表-包封顶部口径",
-          any("仅管段顶部矩形截面" in t for t in txt), True)
+    check("汇总表-包封满浇口径",
+          any("管道四周及顶部满浇" in t for t in txt), True)
     check("汇总表-管外径公式",
           any("公称直径 + 壁厚×2" in t for t in txt), True)
     print(f"      汇总表: {len(txt)} 个单元格")
@@ -117,8 +117,8 @@ def main():
     mod.filedialog.asksaveasfilename = orig
     title, txt = dump(f3)
     check("计算书-生成", os.path.isfile(f3), True)
-    check("计算书-包封公式为顶部矩形",
-          any("V = α×D外×δ×L" in t for t in txt), True)
+    check("计算书-包封公式为满浇",
+          any("V = [(D外+δ)×B - π×R外²]×L" in t for t in txt), True)
     check("计算书-基坑350工作面",
           any("井外廓+350工作面" in t for t in txt), True)
     check("计算书-含爬梯行",

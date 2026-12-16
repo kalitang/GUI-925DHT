@@ -69,6 +69,7 @@ def main():
     exp_exc = 50.0 * (1.66 + 0.5 * 1.79) * 1.79
     check("挖方体积", p.excavation_vol, exp_exc, 1e-9)
     # 管段占据体积 = pi*(0.24)^2*50   (整个外包圆实体, 内腔也占位)
+    # 注: DN400 按新管外径系列 -> 外径480mm, 壁厚40mm, R外=0.24
     exp_occ = math.pi * (0.24 ** 2) * 50.0
     check("管段占据体积", p.pipe_occupy_vol, exp_occ, 1e-9)
     # 管材消耗量 = pi*((0.24)^2-(0.20)^2)*50   (管壁实体, 采购用)
@@ -79,25 +80,28 @@ def main():
     # 内腔空置体积 = pi*R内^2*L
     exp_cavity = math.pi * (0.20 ** 2) * 50.0
     check("内腔空置体积", p.pipe_occupy_vol - p.pipe_material_vol, exp_cavity, 1e-9)
-    # 包封 = 管外径 × 包封厚度 × 管长 × (角度/360) = 0.24 × 0.1 × 50 × 0.75 = 0.9
-    exp_env = 0.75 * 0.24 * 0.1 * 50.0
-    check("包封体积(270°)", p.envelope_vol, exp_env, 1e-9)
+    # 包封 = [(管外径 + 包封厚) × 槽底宽 - 管体占据截面] × 管长
+    #      = [(0.48 + 0.10) × 1.66 - π×0.24²] × 50
+    #      = [0.9628 - 0.18096] × 50 = 39.0922 m³
+    exp_env = ((0.48 + 0.10) * 1.66 - math.pi * (0.24 ** 2)) * 50.0
+    check("包封体积", p.envelope_vol, exp_env, 1e-9)
     # 垫层 = 50 * 1.66 * 0.1 = 8.3
     check("垫层体积", p.cushion_vol, 8.3, 1e-9)
-    # 回填 = 挖方 - 管段占据 - 包封 - 垫层   (扣减用占据体积, 不是管材实体量)
+    # 回填 = 挖方 - 垫层 - 包封
+    #   (新包封口径已含整槽满浇, 不再重复扣管体占据)
     check("回填体积", p.backfill_vol,
-          p.excavation_vol - p.pipe_occupy_vol - p.envelope_vol - p.cushion_vol, 1e-9)
-    # 回填扣减的是占据体积 -> 比"扣管材实体"要少
-    check("回填比旧算法小", p.backfill_vol < p.excavation_vol - p.pipe_material_vol
+          p.excavation_vol - p.cushion_vol - p.envelope_vol, 1e-9)
+    # 回填大于"扣管材实体"的旧算法 (旧算法多扣了管体)
+    check("回填比旧算法大", p.backfill_vol > p.excavation_vol - p.pipe_material_vol
           - p.envelope_vol - p.cushion_vol, True)
-    # 平衡校验: 挖方 = 回填 + 占据 + 包封 + 垫层
+    # 平衡校验: 挖方 = 回填 + 包封 + 垫层
     check("土方平衡校验",
           p.excavation_vol,
-          p.backfill_vol + p.pipe_occupy_vol + p.envelope_vol + p.cushion_vol, 1e-9)
+          p.backfill_vol + p.envelope_vol + p.cushion_vol, 1e-9)
     # 管节数 = ceil(50/2) = 25
     check("管节数", p.pipe_count, 25)
 
-    # ---------- 3. 180°包封 ----------
+    # ---------- 3. 包封不随角度变化 (新口径为整槽满浇, 角度字段不再参与计算) ----------
     p2 = PipeSection()
     p2.pipe_id = "P002"
     p2.end_mh_id = "J2"
@@ -110,9 +114,22 @@ def main():
     p2.envelope_material = "混凝土"
     p2.envelope_angle = 180.0
     C.calc_pipe(p2)
-    # 包封 = 管外径 × 包封厚度 × 管长 × (角度/360) = 0.24 × 0.1 × 50 × 0.5 = 0.6
-    exp_env180 = 0.5 * 0.24 * 0.1 * 50.0
-    check("包封体积(180°)", p2.envelope_vol, exp_env180, 1e-9)
+    exp_env180 = ((0.48 + 0.10) * 1.66 - math.pi * (0.24 ** 2)) * 50.0
+    check("包封体积(不随角度变)", p2.envelope_vol, exp_env180, 1e-9)
+    # 与 270° 口径一致的管段, 包封应完全相同
+    p2b = PipeSection()
+    p2b.pipe_id = "P002b"
+    p2b.end_mh_id = "J2"
+    p2b.diameter = 400
+    p2b.length = 50.0
+    p2b.ground_elev = 20.00
+    p2b.end_invert = 18.20
+    p2b.cushion_thickness = 0.10
+    p2b.envelope_thickness = 0.10
+    p2b.envelope_material = "混凝土"
+    p2b.envelope_angle = 270.0
+    C.calc_pipe(p2b)
+    check("不同角度包封相同", p2.envelope_vol, p2b.envelope_vol, 1e-9)
 
     # ---------- 4. 无起点检查井 ----------
     p3 = PipeSection()
@@ -215,7 +232,8 @@ def main():
     check("砌筑井-无现浇", m4.cast_concrete_vol, 0.0)
     exp_mas4 = math.pi * 2.2 / 3.0 * (0.5 ** 2 + 0.5 * 0.3 + 0.3 ** 2)
     check("砌筑井-砌体", m4.masonry_vol, exp_mas4, 1e-9)
-    check("砌筑井-圆形基坑", m4.pit_area, math.pi * 0.85 ** 2, 1e-9)
+    # 砌筑井基坑: 按井身外径1.4m + 2×0.35工作面 = Φ2.1 圆坑
+    check("砌筑井-圆形基坑", m4.pit_area, math.pi * 1.05 ** 2, 1e-9)
 
     # 完成面高于地貌 (允许): 井深按完成面算, 基坑深度按地貌算
     m6 = Manhole()
@@ -280,7 +298,7 @@ def main():
         bad_cases += 1
     check("非法输入全部拦截", bad_cases, 3)
 
-    # ---------- 8. 土方守恒: 挖方 = 回填 + 占据 + 包封 + 垫层 ----------
+    # ---------- 8. 土方守恒: 挖方 = 回填 + 包封 + 垫层 ----------
     p8 = PipeSection()
     p8.pipe_id = "P8"
     p8.diameter = 600
@@ -294,7 +312,7 @@ def main():
     p8.envelope_angle = 270.0
     C.calc_pipe(p8)
     check("土方守恒", p8.excavation_vol,
-          p8.backfill_vol + p8.pipe_occupy_vol + p8.envelope_vol + p8.cushion_vol,
+          p8.backfill_vol + p8.envelope_vol + p8.cushion_vol,
           1e-9)
     check("土方守恒-回填为正", p8.backfill_vol > 0, True)
     check("管段占据>管材消耗", p8.pipe_occupy_vol > p8.pipe_material_vol, True)
