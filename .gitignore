@@ -1,0 +1,28 @@
+# PyInstaller 构建产物
+build/
+dist/
+dist_onedir备份/
+*.spec
+
+# 运行时日志与临时文件
+logs/
+*.log
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.pyo
+
+# 导出的临时报表 (运行时生成)
+~$*.xlsx
+~$*.xls
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 打包出的 exe 副本 (正式发布走 GitHub Release, 不入库)
+*.exe
